@@ -79,7 +79,7 @@
     if (sportChoisi) criteres.push('sport : ' + sportChoisi);
     resume.textContent = criteres.length
       ? resultats.length + (resultats.length === 1 ? ' résultat' : ' résultats') + ' pour ' + criteres.join(' + ')
-      : 'Tapez une ville, un sport ou un nom pour trouver rapidement un terrain.';
+      : 'Tapez une ville ou un sport pour trouver rapidement un terrain.';
 
     if (terrainSelectionne && !resultats.some((terrain) => String(terrain.id) === String(terrainSelectionne.id))) {
       terrainSelectionne = null;
