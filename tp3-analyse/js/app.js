@@ -15,30 +15,15 @@
   const jeuDemande = parametres.get('jeu');
   const jeu = jeuxDisponibles.includes(jeuDemande) ? jeuDemande : 'normal';
   const terrainIdDemande = parametres.get('terrainId');
+  // US1 : ?demoUs1=erreur simule un échec de chargement (toujours),
+  // ?demoUs1=erreur-une-fois le simule seulement au premier essai.
+  const demoUs1 = parametres.get('demoUs1');
+  let echecSimuleDejaFait = false;
+  let erreurChargement = false;
   let terrains = [];
   let terrainSelectionne = null;
 
-  try {
-    terrains = await chargerTerrains();
-     const reponse = await fetch('data/' + jeu + '.json');
-    if (!reponse.ok) throw new Error('Chargement impossible');
-
-    const contenu = await reponse.text();
-    const donnees = contenu.trim() ? JSON.parse(contenu) : { terrains: [] };
-    terrains = Array.isArray(donnees) ? donnees : donnees.terrains;
-    if (!Array.isArray(terrains)) throw new Error('Format de données invalide');
-     remplirFiltreSport();
-    afficherListe();
-
-    if (terrainIdDemande !== null) {
-      terrainSelectionne = terrains.find((terrain) => terrain && String(terrain.id) === terrainIdDemande) || null;
-      if (terrainSelectionne) afficherListe();
-      afficherFiche();
-    }
-  } catch (erreur) {
-    console.error(erreur);
-    message.textContent = 'Impossible de charger les données des terrains.';
-  }
+  await chargerEtAfficher();
 
   champRecherche.addEventListener('input', afficherListe);
   filtreSport.addEventListener('change', afficherListe);
@@ -60,6 +45,13 @@
     afficherFiche();
   });
 
+  // US1 : bouton « Réessayer » affiché quand le chargement des terrains échoue.
+  liste.addEventListener('click', async (evenement) => {
+    if (!evenement.target.closest('[data-action="reessayer"]')) return;
+    await chargerEtAfficher();
+    if (erreurChargement) liste.querySelector('[data-action="reessayer"]')?.focus();
+  });
+
   function afficherFiche() {
     window.DetailsTerrain.afficher(terrainSelectionne);
     if (terrainSelectionne) {
@@ -71,6 +63,34 @@
         const donneesActuelles = await chargerTerrains(jeuVerification, { cache: 'no-store' });
         return donneesActuelles.find((terrain) => terrain && String(terrain.id) === String(id));
       });
+    }
+  }
+
+  // US1 : charge les terrains puis affiche la liste (ou le message d'erreur).
+  async function chargerEtAfficher() {
+    erreurChargement = false;
+    liste.innerHTML = '<p class="empty-list">Chargement des terrains…</p>';
+    try {
+      if (demoUs1 === 'erreur' || (demoUs1 === 'erreur-une-fois' && !echecSimuleDejaFait)) {
+        echecSimuleDejaFait = true;
+        throw new Error('Échec de chargement simulé (demoUs1)');
+      }
+      terrains = await chargerTerrains();
+    } catch (erreur) {
+      console.error(erreur);
+      terrains = [];
+      erreurChargement = true;
+      afficherListe();
+      return;
+    }
+
+    remplirFiltreSport();
+    afficherListe();
+
+    if (terrainIdDemande !== null) {
+      terrainSelectionne = terrains.find((terrain) => terrain && String(terrain.id) === terrainIdDemande) || null;
+      if (terrainSelectionne) afficherListe();
+      afficherFiche();
     }
   }
 
@@ -86,6 +106,10 @@
   }
 
   function afficherListe() {
+    if (erreurChargement) {
+      afficherErreurChargement();
+      return;
+    }
     const recherche = normaliser(champRecherche.value.trim());
     const sportChoisi = filtreSport.value;
     boutonRetirerFiltre.hidden = !sportChoisi;
@@ -115,12 +139,12 @@
     }
 
     if (terrains.length === 0) {
-      liste.innerHTML = '<p class="empty-list">Aucun terrain n’est disponible pour le moment.</p>';
+      liste.innerHTML = '<p class="empty-list">Aucun terrain n’a été trouvé.</p>';
       return;
     }
 
     if (resultats.length === 0) {
-      liste.innerHTML = '<p class="empty-list">Aucun terrain ne correspond aux critères sélectionnés. Modifiez la recherche ou retirez le filtre.</p>';
+      liste.innerHTML = '<p class="empty-list">Aucun terrain n’a été trouvé. Modifiez la recherche ou retirez le filtre.</p>';
       return;
     }
 
@@ -128,12 +152,31 @@
       const selectionnee = terrainSelectionne && String(terrainSelectionne.id) === String(terrain.id);
       return '<button class="terrain-card' + (selectionnee ? ' is-selected' : '') + '" type="button" data-id="' + echapper(terrain.id) + '" aria-pressed="' + Boolean(selectionnee) + '">' +
         '<span class="card-copy">' +
-          '<span class="card-name">' + echapper(terrain.nom || 'Information non disponible') + '</span>' +
-          '<span class="card-meta">' + echapper(formaterSports(terrain.sports ?? terrain.sport)) + ' · ' + echapper(terrain.municipalite || 'Municipalité non indiquée') + '</span>' +
+          '<span class="card-name">' + echapper(valeurOuIndisponible(terrain.nom)) + '</span>' +
+          '<span class="card-meta">' + echapper(valeurOuIndisponible(terrain.type)) + '</span>' +
+          '<span class="card-meta">' + echapper(formaterSports(terrain.sports ?? terrain.sport)) + ' · ' + echapper(valeurOuIndisponible(terrain.municipalite)) + '</span>' +
         '</span>' +
         '<span class="card-arrow" aria-hidden="true">›</span>' +
       '</button>';
     }).join('');
+  }
+
+  // US1 : message d'erreur et bouton pour réessayer le chargement.
+  function afficherErreurChargement() {
+    compteur.textContent = '';
+    resume.textContent = '';
+    liste.innerHTML =
+      '<div class="list-error" role="alert">' +
+        '<p class="list-error-title">Les terrains ne peuvent pas être affichés.</p>' +
+        '<p class="list-error-copy">Une erreur a empêché le chargement des données.</p>' +
+        '<button class="retry-button" type="button" data-action="reessayer">Réessayer</button>' +
+      '</div>';
+  }
+
+  // Une information absente ou vide n'est jamais inventée : on l'indique clairement.
+  function valeurOuIndisponible(valeur) {
+    if (valeur === null || valeur === undefined || String(valeur).trim() === '') return 'Information non disponible';
+    return valeur;
   }
 
   // Ajoute un choix par sport trouvé dans les données (le choix « Tous les sports » existe déjà).
